@@ -157,6 +157,57 @@ style.textContent = `
   .level-1 { background: #72c286; }
   .level-2 { background: var(--yellow); }
   .level-3 { background: var(--coral); }
+  #tile-info[hidden] { display: none; }
+  #tile-info {
+    position: absolute;
+    z-index: 4;
+    width: 218px;
+    padding: 12px;
+    border: 1px solid rgba(255,255,255,0.42);
+    border-radius: 5px;
+    background: rgba(10, 18, 13, 0.92);
+    color: #f4f7ef;
+    box-shadow: 4px 4px 0 rgba(198, 243, 74, 0.8);
+    backdrop-filter: blur(10px);
+    pointer-events: none;
+  }
+  #tile-info .tile-info-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 9px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255,255,255,0.2);
+  }
+  #tile-info .tile-info-heading strong {
+    overflow: hidden;
+    font-family: "SFMono-Regular", Consolas, monospace;
+    font-size: 0.68rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #tile-info .tile-state {
+    flex: 0 0 auto;
+    padding: 3px 5px;
+    border-radius: 3px;
+    background: var(--acid);
+    color: var(--ink);
+    font-size: 0.53rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  #tile-info dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 5px 12px;
+    margin: 0;
+    font-family: "SFMono-Regular", Consolas, monospace;
+    font-size: 0.6rem;
+  }
+  #tile-info dt { color: rgba(255,255,255,0.52); }
+  #tile-info dd { margin: 0; text-align: right; }
   #sidebar {
     min-height: 0;
     overflow-y: auto;
@@ -372,6 +423,7 @@ const dom = {
   memoryBar: $('#memory-bar'),
   saving: $('#budget-saving'),
   fps: $('#frame-rate'),
+  tileInfo: $('#tile-info'),
   modal: $('#math-modal'),
   openMath: $('#open-math'),
   closeMath: $('#close-math'),
@@ -387,7 +439,6 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x152019);
-scene.fog = new THREE.FogExp2(0x152019, 0.007);
 
 const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 700);
 camera.position.set(90, 82, 112);
@@ -428,6 +479,9 @@ scene.add(grid);
 
 const tilesGroup = new THREE.Group();
 scene.add(tilesGroup);
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let hoveredMesh = null;
 
 const footprintGeometry = new THREE.RingGeometry(0.992, 1, 128);
 const footprintMaterial = new THREE.MeshBasicMaterial({
@@ -563,9 +617,10 @@ function addResidentTile(node) {
   });
   const mesh = new THREE.Mesh(createTerrainGeometry(node), material);
   mesh.position.set(node.x, 0, node.z);
-  mesh.castShadow = node.level > 1;
-  mesh.receiveShadow = true;
+  mesh.castShadow = !dom.wireframe.checked && node.level > 1;
+  mesh.receiveShadow = !dom.wireframe.checked;
   mesh.userData.targetOpacity = 0.88;
+  mesh.userData.node = node;
   tilesGroup.add(mesh);
   resident.set(node.id, {
     mesh,
@@ -579,6 +634,7 @@ function addResidentTile(node) {
 function removeResidentTile(id) {
   const entry = resident.get(id);
   if (!entry) return;
+  if (hoveredMesh === entry.mesh) clearTileHover();
   tilesGroup.remove(entry.mesh);
   entry.mesh.geometry.dispose();
   entry.mesh.material.dispose();
@@ -608,6 +664,68 @@ function updateMetrics() {
   dom.memory.textContent = `${memoryMB.toFixed(2)} MB`;
   dom.memoryBar.style.width = `${Math.min(100, (memoryMB / 0.42) * 100)}%`;
   dom.saving.textContent = `${saving}% below full-detail footprint`;
+}
+
+function clearTileHover() {
+  if (hoveredMesh) {
+    hoveredMesh.material.emissive.setHex(0x000000);
+    hoveredMesh.material.emissiveIntensity = 0;
+    hoveredMesh.renderOrder = 0;
+  }
+  hoveredMesh = null;
+  dom.tileInfo.hidden = true;
+}
+
+function tileLifecycle(entry) {
+  if (entry.evicting) return 'Evicting';
+  if (wantedIds.has(entry.node.id)) return 'Wanted';
+  return 'Cached';
+}
+
+function showTileInfo(entry, x, y) {
+  const { node, mesh } = entry;
+  const vertices = mesh.geometry.attributes.position.count;
+  dom.tileInfo.innerHTML = `
+    <div class="tile-info-heading">
+      <strong>${node.id}</strong>
+      <span class="tile-state">${tileLifecycle(entry)}</span>
+    </div>
+    <dl>
+      <dt>LOD level</dt><dd>${node.level}</dd>
+      <dt>Tile size</dt><dd>${node.size.toFixed(0)} × ${node.size.toFixed(0)}</dd>
+      <dt>Center</dt><dd>${node.x.toFixed(0)}, ${node.z.toFixed(0)}</dd>
+      <dt>Vertices</dt><dd>${vertices}</dd>
+    </dl>
+  `;
+  dom.tileInfo.hidden = false;
+  const left = Math.min(x + 16, dom.viewport.clientWidth - dom.tileInfo.offsetWidth - 9);
+  const top = Math.min(y + 16, dom.viewport.clientHeight - dom.tileInfo.offsetHeight - 9);
+  dom.tileInfo.style.left = `${Math.max(9, left)}px`;
+  dom.tileInfo.style.top = `${Math.max(9, top)}px`;
+}
+
+function handleTileHover(event) {
+  const rect = dom.canvas.getBoundingClientRect();
+  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hit = raycaster.intersectObjects(tilesGroup.children, false)[0];
+
+  if (!hit) {
+    clearTileHover();
+    return;
+  }
+
+  if (hoveredMesh !== hit.object) {
+    clearTileHover();
+    hoveredMesh = hit.object;
+    hoveredMesh.material.emissive.setHex(0xffffff);
+    hoveredMesh.material.emissiveIntensity = 1.25;
+    hoveredMesh.renderOrder = 2;
+  }
+
+  const entry = resident.get(hit.object.userData.node.id);
+  if (entry) showTileInfo(entry, event.clientX - rect.left, event.clientY - rect.top);
 }
 
 const modalCopy = {
@@ -697,10 +815,14 @@ dom.altitude.addEventListener('input', () => {
 dom.wireframe.addEventListener('change', () => {
   resident.forEach((entry) => {
     entry.mesh.material.wireframe = dom.wireframe.checked;
+    entry.mesh.castShadow = !dom.wireframe.checked && entry.node.level > 1;
+    entry.mesh.receiveShadow = !dom.wireframe.checked;
     entry.mesh.material.needsUpdate = true;
   });
 });
 dom.reset.addEventListener('click', resetCamera);
+dom.canvas.addEventListener('pointermove', handleTileHover);
+dom.canvas.addEventListener('pointerleave', clearTileHover);
 dom.openMath.addEventListener('click', () => {
   renderModal();
   dom.modal.hidden = false;

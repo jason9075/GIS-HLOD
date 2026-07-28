@@ -501,6 +501,8 @@ const palette = [0x5a8dee, 0x72c286, 0xffd166, 0xff6b5e];
 const ROOT_SIZE = 256;
 const MAX_LEVEL = 3;
 const EVICT_AFTER = 26;
+const BUILDING_CELL_SIZE = 8;
+const LOD_BUILDING_DENSITY = [0.05, 0.18, 0.5, 1];
 const resident = new Map();
 let wantedIds = new Set();
 let evaluatedCount = 0;
@@ -513,6 +515,27 @@ function terrainHeight(x, z) {
   const ridge = Math.sin((x + z) * 0.095) * 0.7;
   const basin = -2.5 * Math.exp(-(x * x + z * z) / 1250);
   return broad + ridge + basin;
+}
+
+function hash2D(x, z, salt = 0) {
+  let value = Math.imul(x, 374761393) ^ Math.imul(z, 668265263) ^ Math.imul(salt, 1442695041);
+  value = Math.imul(value ^ (value >>> 13), 1274126177);
+  return ((value ^ (value >>> 16)) >>> 0) / 4294967296;
+}
+
+function urbanDensityAt(x, z) {
+  const districts = 0.58
+    + Math.sin(x * 0.025) * 0.2
+    + Math.cos(z * 0.032) * 0.14
+    + Math.sin((x - z) * 0.018) * 0.12;
+  return THREE.MathUtils.clamp(districts, 0.22, 1);
+}
+
+function terrainSlopeAt(x, z) {
+  const sampleDistance = 2;
+  const slopeX = terrainHeight(x + sampleDistance, z) - terrainHeight(x - sampleDistance, z);
+  const slopeZ = terrainHeight(x, z + sampleDistance) - terrainHeight(x, z - sampleDistance);
+  return Math.hypot(slopeX, slopeZ) / (sampleDistance * 2);
 }
 
 function nodeId(level, x, z) {
@@ -610,11 +633,44 @@ function createTerrainGeometry(node) {
 }
 
 function createBuildings(node) {
-  const gridSize = node.level + 1;
-  const count = gridSize ** 2;
-  const width = Math.max(2.2, node.size * 0.085);
-  const spacing = node.size * 0.64 / gridSize;
-  const geometry = new THREE.BoxGeometry(width, 1, width);
+  const placements = [];
+  const minX = node.x - node.size / 2;
+  const maxX = node.x + node.size / 2;
+  const minZ = node.z - node.size / 2;
+  const maxZ = node.z + node.size / 2;
+  const startCellX = Math.floor(minX / BUILDING_CELL_SIZE);
+  const endCellX = Math.ceil(maxX / BUILDING_CELL_SIZE);
+  const startCellZ = Math.floor(minZ / BUILDING_CELL_SIZE);
+  const endCellZ = Math.ceil(maxZ / BUILDING_CELL_SIZE);
+  const lodDensity = LOD_BUILDING_DENSITY[node.level];
+
+  for (let cellZ = startCellZ; cellZ < endCellZ; cellZ += 1) {
+    for (let cellX = startCellX; cellX < endCellX; cellX += 1) {
+      const jitterX = (hash2D(cellX, cellZ, 11) - 0.5) * BUILDING_CELL_SIZE * 0.56;
+      const jitterZ = (hash2D(cellX, cellZ, 23) - 0.5) * BUILDING_CELL_SIZE * 0.56;
+      const worldX = (cellX + 0.5) * BUILDING_CELL_SIZE + jitterX;
+      const worldZ = (cellZ + 0.5) * BUILDING_CELL_SIZE + jitterZ;
+      if (worldX < minX || worldX >= maxX || worldZ < minZ || worldZ >= maxZ) continue;
+
+      const priority = hash2D(cellX, cellZ, 37);
+      const urbanDensity = urbanDensityAt(worldX, worldZ);
+      if (priority >= lodDensity * urbanDensity || terrainSlopeAt(worldX, worldZ) > 0.28) continue;
+
+      const width = 2.4 + hash2D(cellX, cellZ, 41) * 2.4;
+      const depth = 2.4 + hash2D(cellX, cellZ, 43) * 2.4;
+      const height = Math.min(18, width * (0.9 + hash2D(cellX, cellZ, 47) * 3.1));
+      placements.push({
+        localX: worldX - node.x,
+        localZ: worldZ - node.z,
+        width,
+        depth,
+        height,
+        rotation: (hash2D(cellX, cellZ, 53) - 0.5) * 0.32,
+      });
+    }
+  }
+
+  const geometry = new THREE.BoxGeometry(1, 1, 1);
   const material = new THREE.MeshStandardMaterial({
     color: palette[node.level],
     roughness: 0.72,
@@ -623,30 +679,24 @@ function createBuildings(node) {
     transparent: true,
     opacity: 0,
   });
-  const buildings = new THREE.InstancedMesh(geometry, material, count);
+  const buildings = new THREE.InstancedMesh(geometry, material, placements.length);
   const transform = new THREE.Object3D();
-  let index = 0;
 
-  for (let row = 0; row < gridSize; row += 1) {
-    for (let column = 0; column < gridSize; column += 1) {
-      const localX = (column - (gridSize - 1) / 2) * spacing;
-      const localZ = (row - (gridSize - 1) / 2) * spacing;
-      const variation = 0.82
-        + Math.abs(Math.sin(node.x * 0.031 + node.z * 0.017 + index * 1.73)) * 1.25;
-      const height = width * variation;
-      const groundHeight = terrainHeight(node.x + localX, node.z + localZ);
-      transform.position.set(localX, groundHeight + height / 2 + 0.15, localZ);
-      transform.scale.set(1, height, 1);
-      transform.updateMatrix();
-      buildings.setMatrixAt(index, transform.matrix);
-      index += 1;
-    }
-  }
+  placements.forEach((building, index) => {
+    const groundHeight = terrainHeight(node.x + building.localX, node.z + building.localZ);
+    transform.position.set(building.localX, groundHeight + building.height / 2 + 0.15, building.localZ);
+    transform.rotation.set(0, building.rotation, 0);
+    transform.scale.set(building.width, building.height, building.depth);
+    transform.updateMatrix();
+    buildings.setMatrixAt(index, transform.matrix);
+  });
 
   buildings.instanceMatrix.needsUpdate = true;
+  buildings.computeBoundingBox();
+  buildings.computeBoundingSphere();
   buildings.castShadow = !dom.wireframe.checked && node.level > 1;
   buildings.receiveShadow = !dom.wireframe.checked;
-  buildings.userData.houseCount = count;
+  buildings.userData.houseCount = placements.length;
   return buildings;
 }
 
@@ -693,8 +743,12 @@ function removeResidentTile(id) {
 }
 
 function updateTileTransitions() {
-  resident.forEach((entry) => {
-    const target = entry.evicting ? 0.32 : entry.mesh.userData.targetOpacity;
+  resident.forEach((entry, id) => {
+    const target = entry.evicting
+      ? 0.22
+      : wantedIds.has(id)
+        ? entry.mesh.userData.targetOpacity
+        : 0.06;
     entry.mesh.material.opacity = THREE.MathUtils.lerp(entry.mesh.material.opacity, target, 0.12);
     entry.buildings.material.opacity = THREE.MathUtils.lerp(entry.buildings.material.opacity, target, 0.12);
   });
@@ -869,6 +923,10 @@ const modalCopy = {
     <p>Here $\\tau$ is the interactive split control, $e_l$ is geometric error, $h$ is viewport height, and $\\phi$ is vertical field of view.</p>
     <h3>Resident and eviction sets</h3>
     <p>Wanted tiles enter the resident set. Tiles that stop being wanted remain cached for several frames, then the least-recently-used candidates release their geometry and material resources.</p>
+    <h3>Stable procedural buildings</h3>
+    <p>Every world-space cell receives a deterministic priority $q = H(i,j,s)$ from its coordinates and a fixed seed. LOD only changes the density threshold, so coarse buildings remain at exactly the same positions as detail increases:</p>
+    <p>$$B_l(i,j) = [q < \\rho_l\\,u(x,z)], \\qquad \\rho_0 < \\rho_1 < \\rho_2 < \\rho_3$$</p>
+    <p>The urban field $u(x,z)$ creates districts, while a terrain-slope test prevents buildings from appearing on steep ground.</p>
     <pre><code class="language-js">if (intersectsFootprint(tile, cameraRadius)) {
   distance < splitDistance(tile.level)
     ? visit(tile.children)
@@ -891,6 +949,10 @@ if (frame - tile.lastWanted > cacheTTL) {
     <p>其中 $\\tau$ 是互動式切分參數，$e_l$ 是幾何誤差，$h$ 是視窗高度，$\\phi$ 則是垂直視角。</p>
     <h3>常駐與淘汰集合</h3>
     <p>目標圖磚會加入常駐集合。離開目標集合的圖磚會暫存在快取數個影格；超過期限後，最久未使用的候選圖磚會釋放幾何與材質資源。</p>
+    <h3>穩定的程序化建築</h3>
+    <p>每個世界座標格網都會依座標與固定種子取得決定性的優先值 $q = H(i,j,s)$。LOD 只改變密度門檻，因此細節提升時，原有建築會保持在完全相同的位置：</p>
+    <p>$$B_l(i,j) = [q < \\rho_l\\,u(x,z)], \\qquad \\rho_0 < \\rho_1 < \\rho_2 < \\rho_3$$</p>
+    <p>城市密度場 $u(x,z)$ 會形成疏密不同的街區，地形坡度測試則避免建築出現在過陡的地面上。</p>
     <pre><code class="language-js">if (intersectsFootprint(tile, cameraRadius)) {
   distance < splitDistance(tile.level)
     ? visit(tile.children)

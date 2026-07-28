@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Interactive GIS hierarchical level-of-detail visualizer." />
+  <title>GIS HLOD Lab</title>
+  <script type="module" src="/src/main.js"></script>
+</head>
+<body>
+  <main id="app">
+    <header id="masthead">
+      <div>
+        <p class="eyebrow">Interactive spatial systems</p>
+        <h1>GIS HLOD <span>LAB</span></h1>
+      </div>
+      <div class="header-actions">
+        <div class="live-indicator"><span></span>Live simulation</div>
+        <button id="open-math" class="icon-button" type="button" aria-haspopup="dialog" aria-controls="math-modal" aria-label="Explain the math">💡</button>
+      </div>
+    </header>
+
+    <section id="viewport" aria-label="Interactive 3D terrain viewport">
+      <canvas id="canvas"></canvas>
+      <div id="viewport-hint">Drag to orbit · Scroll to zoom · Right-drag to pan</div>
+      <div id="scale-legend" aria-label="LOD color legend">
+        <span><i class="level-0"></i>LOD 0</span>
+        <span><i class="level-1"></i>LOD 1</span>
+        <span><i class="level-2"></i>LOD 2</span>
+        <span><i class="level-3"></i>LOD 3</span>
+      </div>
+    </section>
+
+    <aside id="sidebar">
+      <section class="panel controls-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="panel-index">01 / CONTROL</p>
+            <h2>Spatial Parameters</h2>
+          </div>
+          <button id="reset-camera" class="text-button" type="button">Reset view</button>
+        </div>
+
+        <label class="control-row" for="visible-radius">
+          <span>Visible radius <output id="visible-radius-value">72</output></span>
+          <input id="visible-radius" type="range" min="35" max="110" value="72" />
+        </label>
+        <label class="control-row" for="split-threshold">
+          <span>Split threshold <output id="split-threshold-value">1.15</output></span>
+          <input id="split-threshold" type="range" min="0.65" max="2" value="1.15" step="0.05" />
+        </label>
+        <label class="control-row" for="camera-altitude">
+          <span>Camera altitude <output id="camera-altitude-value">54</output></span>
+          <input id="camera-altitude" type="range" min="24" max="105" value="54" />
+        </label>
+        <div class="toggle-row">
+          <span>Wireframe overlay</span>
+          <label class="switch">
+            <input id="wireframe-toggle" type="checkbox" checked />
+            <span class="switch-track"></span>
+          </label>
+        </div>
+      </section>
+
+      <section class="panel monitor-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="panel-index">02 / MONITOR</p>
+            <h2>Runtime Budget</h2>
+          </div>
+          <span id="frame-rate">60 FPS</span>
+        </div>
+        <div class="metric-grid">
+          <article><span>Footprint</span><strong id="footprint-count">0</strong><small>evaluated</small></article>
+          <article><span>Wanted</span><strong id="wanted-count">0</strong><small>target tiles</small></article>
+          <article><span>Resident</span><strong id="resident-count">0</strong><small>active meshes</small></article>
+          <article><span>Evicted</span><strong id="evicted-count">0</strong><small>LRU total</small></article>
+        </div>
+        <div class="budget">
+          <div><span>GPU memory estimate</span><strong id="memory-value">0.0 MB</strong></div>
+          <div class="budget-track"><span id="memory-bar"></span></div>
+          <small id="budget-saving">0% below full-detail footprint</small>
+        </div>
+      </section>
+    </aside>
+
+    <footer id="pipeline">
+      <div class="pipeline-label">
+        <p class="panel-index">03 / PIPELINE</p>
+        <strong>Frame evaluation</strong>
+      </div>
+      <ol id="pipeline-steps">
+        <li class="active" data-step="0"><b>01</b><span><strong>Footprint</strong><small>Spatial intersection</small></span></li>
+        <li data-step="1"><b>02</b><span><strong>Wanted</strong><small>LOD evaluation</small></span></li>
+        <li data-step="2"><b>03</b><span><strong>Resident</strong><small>Scene activation</small></span></li>
+        <li data-step="3"><b>04</b><span><strong>Evict</strong><small>Cache purging</small></span></li>
+      </ol>
+      <button id="pause-pipeline" class="primary-button" type="button">Pause pipeline</button>
+    </footer>
+  </main>
+
+  <div id="math-modal" role="dialog" aria-modal="true" aria-labelledby="math-title" hidden>
+    <div class="modal-panel">
+      <div class="modal-header">
+        <div>
+          <p class="panel-index">HLOD THEORY</p>
+          <h2 id="math-title">Math Behind the Pipeline</h2>
+        </div>
+        <div class="modal-actions">
+          <button id="language-toggle" class="modal-toggle" type="button">Eng/中</button>
+          <button id="close-math" class="modal-toggle" type="button" aria-label="Close">Close</button>
+        </div>
+      </div>
+      <div id="math-content" class="modal-body"></div>
+    </div>
+  </div>
+</body>
+</html>

@@ -42,16 +42,16 @@
         </div>
 
         <label class="control-row" for="visible-radius">
-          <span>Visible radius <output id="visible-radius-value">72</output></span>
-          <input id="visible-radius" type="range" min="35" max="110" value="72" />
+          <span>Visible radius <output id="visible-radius-value">120</output></span>
+          <input id="visible-radius" type="range" min="60" max="180" value="120" />
         </label>
         <label class="control-row" for="split-threshold">
           <span>Split threshold <output id="split-threshold-value">1.15</output></span>
           <input id="split-threshold" type="range" min="0.65" max="2" value="1.15" step="0.05" />
         </label>
         <label class="control-row" for="camera-altitude">
-          <span>Camera altitude <output id="camera-altitude-value">54</output></span>
-          <input id="camera-altitude" type="range" min="24" max="105" value="54" />
+          <span>Camera altitude <output id="camera-altitude-value">82</output></span>
+          <input id="camera-altitude" type="range" min="36" max="150" value="82" />
         </label>
         <div class="toggle-row">
           <span>Wireframe overlay</span>
@@ -84,19 +84,6 @@
       </section>
     </aside>
 
-    <footer id="pipeline">
-      <div class="pipeline-label">
-        <p class="panel-index">03 / PIPELINE</p>
-        <strong>Frame evaluation</strong>
-      </div>
-      <ol id="pipeline-steps">
-        <li class="active" data-step="0"><b>01</b><span><strong>Footprint</strong><small>Spatial intersection</small></span></li>
-        <li data-step="1"><b>02</b><span><strong>Wanted</strong><small>LOD evaluation</small></span></li>
-        <li data-step="2"><b>03</b><span><strong>Resident</strong><small>Scene activation</small></span></li>
-        <li data-step="3"><b>04</b><span><strong>Evict</strong><small>Cache purging</small></span></li>
-      </ol>
-      <button id="pause-pipeline" class="primary-button" type="button">Pause pipeline</button>
-    </footer>
   </main>
 
   <div id="math-modal" role="dialog" aria-modal="true" aria-labelledby="math-title" hidden>

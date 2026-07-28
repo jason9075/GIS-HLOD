@@ -34,7 +34,7 @@ style.textContent = `
   }
   #app {
     display: grid;
-    grid-template: 86px minmax(0, 1fr) 116px / minmax(0, 1fr) 340px;
+    grid-template: 86px minmax(0, 1fr) / minmax(0, 1fr) 340px;
     width: 100vw;
     height: 100vh;
     border: 1px solid var(--ink);
@@ -292,67 +292,6 @@ style.textContent = `
     background: var(--acid);
     transition: width 200ms ease;
   }
-  #pipeline {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: 160px minmax(0, 1fr) 140px;
-    align-items: center;
-    gap: 18px;
-    padding: 16px 22px;
-    border-top: 1px solid var(--ink);
-    background: var(--panel);
-    z-index: 5;
-  }
-  .pipeline-label strong { font-size: 0.85rem; }
-  #pipeline-steps {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  #pipeline-steps li {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding-right: 18px;
-    opacity: 0.44;
-    transition: opacity 180ms ease;
-  }
-  #pipeline-steps li:not(:last-child)::after {
-    content: "→";
-    position: absolute;
-    right: 7px;
-    color: var(--muted);
-  }
-  #pipeline-steps li.active { opacity: 1; }
-  #pipeline-steps b {
-    display: grid;
-    place-items: center;
-    flex: 0 0 auto;
-    width: 28px;
-    height: 28px;
-    border: 1px solid var(--ink);
-    border-radius: 50%;
-    font-family: "SFMono-Regular", Consolas, monospace;
-    font-size: 0.62rem;
-  }
-  #pipeline-steps li.active b { background: var(--acid); }
-  #pipeline-steps span { display: grid; }
-  #pipeline-steps strong { font-size: 0.7rem; }
-  #pipeline-steps small { color: var(--muted); font-size: 0.56rem; white-space: nowrap; }
-  .primary-button {
-    padding: 11px 13px;
-    border: 1px solid var(--ink);
-    border-radius: 3px;
-    background: var(--green);
-    color: white;
-    box-shadow: 3px 3px 0 var(--acid);
-    cursor: pointer;
-    font-size: 0.7rem;
-    font-weight: 750;
-  }
   #math-modal[hidden] { display: none; }
   #math-modal {
     position: fixed;
@@ -395,25 +334,20 @@ style.textContent = `
   @media (max-width: 860px) {
     body { overflow: auto; }
     #app {
-      grid-template: 76px 58vh auto auto / 1fr;
+      grid-template: 76px 58vh auto / 1fr;
       width: 100%;
       height: auto;
       min-height: 100vh;
     }
-    #masthead, #pipeline { grid-column: 1; }
+    #masthead { grid-column: 1; }
     #viewport { border-right: 0; border-bottom: 1px solid var(--ink); }
     #sidebar { overflow: visible; }
-    #pipeline { grid-template-columns: 1fr; }
-    #pipeline-steps { gap: 12px; overflow-x: auto; }
-    #pipeline-steps li { min-width: 120px; }
-    .pipeline-label { display: none; }
   }
   @media (max-width: 520px) {
     .live-indicator { display: none; }
     #scale-legend span { font-size: 0; }
     #scale-legend i { width: 12px; height: 12px; }
     .panel { padding: 16px; }
-    #pipeline { padding: 14px 16px; }
   }
 `;
 document.head.appendChild(style);
@@ -430,7 +364,6 @@ const dom = {
   altitudeValue: $('#camera-altitude-value'),
   wireframe: $('#wireframe-toggle'),
   reset: $('#reset-camera'),
-  pause: $('#pause-pipeline'),
   footprint: $('#footprint-count'),
   wanted: $('#wanted-count'),
   resident: $('#resident-count'),
@@ -439,7 +372,6 @@ const dom = {
   memoryBar: $('#memory-bar'),
   saving: $('#budget-saving'),
   fps: $('#frame-rate'),
-  steps: [...document.querySelectorAll('#pipeline-steps li')],
   modal: $('#math-modal'),
   openMath: $('#open-math'),
   closeMath: $('#close-math'),
@@ -457,15 +389,15 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x152019);
 scene.fog = new THREE.FogExp2(0x152019, 0.007);
 
-const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 420);
-camera.position.set(54, 54, 66);
+const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 700);
+camera.position.set(90, 82, 112);
 
 const controls = new OrbitControls(camera, dom.canvas);
 controls.target.set(0, 0, 0);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
 controls.minDistance = 22;
-controls.maxDistance = 180;
+controls.maxDistance = 300;
 controls.maxPolarAngle = Math.PI * 0.47;
 
 scene.add(new THREE.HemisphereLight(0xdff5e4, 0x182119, 2.15));
@@ -480,7 +412,7 @@ sun.shadow.camera.bottom = -90;
 scene.add(sun);
 
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(270, 270),
+  new THREE.PlaneGeometry(540, 540),
   new THREE.MeshStandardMaterial({ color: 0x1b2a20, roughness: 1 }),
 );
 ground.rotation.x = -Math.PI / 2;
@@ -488,7 +420,7 @@ ground.position.y = -2.4;
 ground.receiveShadow = true;
 scene.add(ground);
 
-const grid = new THREE.GridHelper(256, 32, 0x5c7c67, 0x304638);
+const grid = new THREE.GridHelper(512, 64, 0x5c7c67, 0x304638);
 grid.position.y = -2.2;
 grid.material.transparent = true;
 grid.material.opacity = 0.24;
@@ -511,7 +443,7 @@ footprintRing.position.y = -1.9;
 scene.add(footprintRing);
 
 const palette = [0x5a8dee, 0x72c286, 0xffd166, 0xff6b5e];
-const ROOT_SIZE = 128;
+const ROOT_SIZE = 256;
 const MAX_LEVEL = 3;
 const EVICT_AFTER = 26;
 const resident = new Map();
@@ -519,10 +451,7 @@ let wantedIds = new Set();
 let evaluatedCount = 0;
 let evictedTotal = 0;
 let simulationFrame = 0;
-let pipelineRunning = true;
 let modalLanguage = 'en';
-let activePipelineStep = 0;
-let lastPipelineTick = 0;
 
 function terrainHeight(x, z) {
   const broad = Math.sin(x * 0.055) * 2.2 + Math.cos(z * 0.047) * 1.7;
@@ -668,7 +597,8 @@ function updateMetrics() {
   const active = [...resident.values()].filter((entry) => !entry.evicting);
   const vertexCount = active.reduce((sum, entry) => sum + entry.mesh.geometry.attributes.position.count, 0);
   const memoryMB = vertexCount * 36 / 1024 / 1024;
-  const fullDetailTiles = Math.max(1, Math.ceil(Math.PI * Number(dom.radius.value) ** 2 / (ROOT_SIZE / 4) ** 2));
+  const leafSize = ROOT_SIZE / (2 ** MAX_LEVEL);
+  const fullDetailTiles = Math.max(1, Math.ceil(Math.PI * Number(dom.radius.value) ** 2 / leafSize ** 2));
   const fullDetailMemory = fullDetailTiles * 81 * 36 / 1024 / 1024;
   const saving = Math.max(0, Math.round((1 - memoryMB / Math.max(fullDetailMemory, 0.1)) * 100));
   dom.footprint.textContent = evaluatedCount;
@@ -739,11 +669,6 @@ function renderModal() {
   Prism.highlightAllUnder(dom.mathContent);
 }
 
-function setPipelineStep(step) {
-  activePipelineStep = step;
-  dom.steps.forEach((item, index) => item.classList.toggle('active', index === step));
-}
-
 function resize() {
   const width = dom.viewport.clientWidth;
   const height = dom.viewport.clientHeight;
@@ -753,7 +678,7 @@ function resize() {
 }
 
 function resetCamera() {
-  camera.position.set(54, Number(dom.altitude.value), 66);
+  camera.position.set(90, Number(dom.altitude.value), 112);
   controls.target.set(0, 0, 0);
   controls.update();
 }
@@ -776,10 +701,6 @@ dom.wireframe.addEventListener('change', () => {
   });
 });
 dom.reset.addEventListener('click', resetCamera);
-dom.pause.addEventListener('click', () => {
-  pipelineRunning = !pipelineRunning;
-  dom.pause.textContent = pipelineRunning ? 'Pause pipeline' : 'Resume pipeline';
-});
 dom.openMath.addEventListener('click', () => {
   renderModal();
   dom.modal.hidden = false;
@@ -813,16 +734,10 @@ function animate(time = 0) {
   footprintRing.position.z = controls.target.z;
   footprintRing.scale.setScalar(Number(dom.radius.value));
 
-  if (pipelineRunning) {
-    simulationFrame += 1;
-    evaluateQuadtree();
-    updateTileTransitions();
-    updateMetrics();
-    if (time - lastPipelineTick > 520) {
-      setPipelineStep((activePipelineStep + 1) % 4);
-      lastPipelineTick = time;
-    }
-  }
+  simulationFrame += 1;
+  evaluateQuadtree();
+  updateTileTransitions();
+  updateMetrics();
 
   fpsAccumulator += time - lastFrameTime;
   fpsFrames += 1;

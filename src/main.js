@@ -448,7 +448,7 @@ controls.target.set(0, 0, 0);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
 controls.minDistance = 22;
-controls.maxDistance = 300;
+controls.maxDistance = Infinity;
 controls.maxPolarAngle = Math.PI * 0.47;
 
 scene.add(new THREE.HemisphereLight(0xdff5e4, 0x182119, 2.15));
@@ -586,8 +586,7 @@ function evaluateQuadtree() {
   function visit(node) {
     evaluatedCount += 1;
     if (!intersectsFootprint(node, centerX, centerZ, radius)) return;
-    const horizontalDistance = Math.hypot(node.x - centerX, node.z - centerZ);
-    const spatialDistance = Math.hypot(horizontalDistance, camera.position.y * 0.62);
+    const spatialDistance = Math.hypot(node.x - camera.position.x, node.z - camera.position.z, camera.position.y);
     const splitDistance = (radius * splitThreshold * 2.65) / (2 ** node.level);
     if (node.level < MAX_LEVEL && spatialDistance < splitDistance) {
       childNodes(node).forEach(visit);
@@ -778,7 +777,7 @@ function updateMetrics() {
   dom.resident.textContent = active.length;
   dom.evicted.textContent = evictedTotal;
   dom.memory.textContent = `${memoryMB.toFixed(2)} MB`;
-  dom.memoryBar.style.width = `${Math.min(100, (memoryMB / 0.42) * 100)}%`;
+  dom.memoryBar.style.width = `${Math.min(100, (memoryMB / 1.0) * 100)}%`;
   dom.saving.textContent = `${saving}% below full-detail footprint`;
 }
 
@@ -874,6 +873,22 @@ function showTileInfo(entry, x, y) {
   const houses = entry.buildings.count;
   const vertices = mesh.geometry.attributes.position.count
     + entry.buildings.geometry.attributes.position.count * houses;
+
+  const radius = Number(dom.radius.value);
+  const splitThreshold = Number(dom.threshold.value);
+  
+  // LOD 判定改用與攝影機的實際距離
+  const spatialDistance = Math.hypot(node.x - camera.position.x, node.z - camera.position.z, camera.position.y);
+  const splitDistance = (radius * splitThreshold * 2.65) / (2 ** node.level);
+
+  const geometricError = node.size * 0.1;
+  const h = dom.canvas.clientHeight;
+  const phi = (camera.fov * Math.PI) / 180;
+  const sseCalc = (d) => (geometricError * h) / (2 * d * Math.tan(phi / 2));
+  
+  const currentSSE = sseCalc(spatialDistance);
+  const thresholdSSE = sseCalc(splitDistance);
+  const diffSSE = Math.max(0, thresholdSSE - currentSSE);
   dom.tileInfo.innerHTML = `
     <div class="tile-info-heading">
       <strong>${node.id}</strong>
@@ -885,6 +900,8 @@ function showTileInfo(entry, x, y) {
       <dt>Center</dt><dd>${node.x.toFixed(0)}, ${node.z.toFixed(0)}</dd>
       <dt>Houses</dt><dd>${houses}</dd>
       <dt>Vertices</dt><dd>${vertices}</dd>
+      <dt>Current SSE</dt><dd>${currentSSE.toFixed(1)}</dd>
+      <dt>Threshold</dt><dd>${thresholdSSE.toFixed(1)}</dd>
     </dl>
   `;
   dom.tileInfo.hidden = false;
@@ -894,10 +911,19 @@ function showTileInfo(entry, x, y) {
   dom.tileInfo.style.top = `${Math.max(9, top)}px`;
 }
 
+let pointerClientX = null;
+let pointerClientY = null;
+
 function handleTileHover(event) {
+  if (event && event.type === 'pointermove') {
+    pointerClientX = event.clientX;
+    pointerClientY = event.clientY;
+  }
+  if (pointerClientX === null) return;
+
   const rect = dom.canvas.getBoundingClientRect();
-  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  pointer.x = ((pointerClientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((pointerClientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
   const hit = raycaster.intersectObjects(tilesGroup.children, false)[0];
 
@@ -913,7 +939,7 @@ function handleTileHover(event) {
   }
 
   const entry = resident.get(hit.object.userData.node.id);
-  if (entry) showTileInfo(entry, event.clientX - rect.left, event.clientY - rect.top);
+  if (entry) showTileInfo(entry, pointerClientX - rect.left, pointerClientY - rect.top);
 }
 
 const modalCopy = {
@@ -1058,7 +1084,12 @@ dom.wireframe.addEventListener('change', () => {
 });
 dom.reset.addEventListener('click', resetCamera);
 dom.canvas.addEventListener('pointermove', handleTileHover);
-dom.canvas.addEventListener('pointerleave', clearTileHover);
+dom.canvas.addEventListener('pointerleave', () => {
+  pointerClientX = null;
+  pointerClientY = null;
+  clearTileHover();
+});
+controls.addEventListener('change', () => handleTileHover());
 dom.openMath.addEventListener('click', () => {
   renderModal();
   dom.modal.hidden = false;

@@ -467,12 +467,12 @@ const ground = new THREE.Mesh(
   new THREE.MeshStandardMaterial({ color: 0x1b2a20, roughness: 1 }),
 );
 ground.rotation.x = -Math.PI / 2;
-ground.position.y = -2.4;
+ground.position.y = -6;
 ground.receiveShadow = true;
 scene.add(ground);
 
 const grid = new THREE.GridHelper(512, 64, 0x5c7c67, 0x304638);
-grid.position.y = -2.2;
+grid.position.y = -5.98;
 grid.material.transparent = true;
 grid.material.opacity = 0.24;
 scene.add(grid);
@@ -483,6 +483,11 @@ const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 let hoveredMesh = null;
 let hoverOutline = null;
+const pressedMovementKeys = new Set();
+const movementForward = new THREE.Vector3();
+const movementRight = new THREE.Vector3();
+const movementDelta = new THREE.Vector3();
+const nextFocusTarget = new THREE.Vector3();
 
 const footprintGeometry = new THREE.RingGeometry(0.992, 1, 128);
 const footprintMaterial = new THREE.MeshBasicMaterial({
@@ -992,6 +997,38 @@ function resetCamera() {
   controls.update();
 }
 
+function isTypingTarget(target) {
+  return target instanceof HTMLInputElement
+    || target instanceof HTMLSelectElement
+    || target instanceof HTMLTextAreaElement
+    || target.isContentEditable;
+}
+
+function updateKeyboardMovement(deltaSeconds) {
+  if (pressedMovementKeys.size === 0 || !dom.modal.hidden) return;
+
+  movementForward
+    .set(controls.target.x - camera.position.x, 0, controls.target.z - camera.position.z)
+    .normalize();
+  movementRight.crossVectors(movementForward, camera.up).normalize();
+  movementDelta.set(0, 0, 0);
+
+  if (pressedMovementKeys.has('KeyW')) movementDelta.add(movementForward);
+  if (pressedMovementKeys.has('KeyS')) movementDelta.sub(movementForward);
+  if (pressedMovementKeys.has('KeyA')) movementDelta.sub(movementRight);
+  if (pressedMovementKeys.has('KeyD')) movementDelta.add(movementRight);
+  if (movementDelta.lengthSq() === 0) return;
+
+  const speed = pressedMovementKeys.has('ShiftLeft') || pressedMovementKeys.has('ShiftRight') ? 72 : 38;
+  movementDelta.normalize().multiplyScalar(speed * deltaSeconds);
+  nextFocusTarget.copy(controls.target).add(movementDelta);
+  nextFocusTarget.x = THREE.MathUtils.clamp(nextFocusTarget.x, -ROOT_SIZE + 16, ROOT_SIZE - 16);
+  nextFocusTarget.z = THREE.MathUtils.clamp(nextFocusTarget.z, -ROOT_SIZE + 16, ROOT_SIZE - 16);
+  movementDelta.subVectors(nextFocusTarget, controls.target);
+  controls.target.add(movementDelta);
+  camera.position.add(movementDelta);
+}
+
 dom.radius.addEventListener('input', () => {
   dom.radiusValue.value = dom.radius.value;
 });
@@ -1040,15 +1077,26 @@ dom.modal.addEventListener('click', (event) => {
 });
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !dom.modal.hidden) dom.closeMath.click();
+  if (isTypingTarget(event.target)) return;
+  if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight'].includes(event.code)) {
+    pressedMovementKeys.add(event.code);
+    event.preventDefault();
+  }
 });
+window.addEventListener('keyup', (event) => {
+  pressedMovementKeys.delete(event.code);
+});
+window.addEventListener('blur', () => pressedMovementKeys.clear());
 window.addEventListener('resize', resize);
 
-let lastFrameTime = performance.now();
+let lastFrameTime = null;
 let fpsAccumulator = 0;
 let fpsFrames = 0;
 
 function animate(time = 0) {
   requestAnimationFrame(animate);
+  const frameDelta = lastFrameTime === null ? 0 : Math.max(0, time - lastFrameTime);
+  updateKeyboardMovement(Math.min(frameDelta / 1000, 0.05));
   controls.update();
 
   footprintRing.position.x = controls.target.x;
@@ -1060,7 +1108,7 @@ function animate(time = 0) {
   updateTileTransitions();
   updateMetrics();
 
-  fpsAccumulator += time - lastFrameTime;
+  fpsAccumulator += frameDelta;
   fpsFrames += 1;
   lastFrameTime = time;
   if (fpsAccumulator > 700) {

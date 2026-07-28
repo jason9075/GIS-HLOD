@@ -482,6 +482,7 @@ scene.add(tilesGroup);
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 let hoveredMesh = null;
+let hoverOutline = null;
 
 const footprintGeometry = new THREE.RingGeometry(0.992, 1, 128);
 const footprintMaterial = new THREE.MeshBasicMaterial({
@@ -576,6 +577,7 @@ function evaluateQuadtree() {
       existing.lastWanted = simulationFrame;
       existing.evicting = false;
       existing.mesh.material.color.setHex(palette[node.level]);
+      existing.buildings.material.color.setHex(palette[node.level]);
       return;
     }
     addResidentTile(node);
@@ -587,6 +589,7 @@ function evaluateQuadtree() {
     if (age > EVICT_AFTER - 8 && !entry.evicting) {
       entry.evicting = true;
       entry.mesh.material.color.setHex(0xff3248);
+      entry.buildings.material.color.setHex(0xff3248);
     }
     if (age > EVICT_AFTER) removeResidentTile(id);
   });
@@ -606,6 +609,47 @@ function createTerrainGeometry(node) {
   return geometry;
 }
 
+function createBuildings(node) {
+  const gridSize = node.level + 1;
+  const count = gridSize ** 2;
+  const width = Math.max(2.2, node.size * 0.085);
+  const spacing = node.size * 0.64 / gridSize;
+  const geometry = new THREE.BoxGeometry(width, 1, width);
+  const material = new THREE.MeshStandardMaterial({
+    color: palette[node.level],
+    roughness: 0.72,
+    metalness: 0.04,
+    wireframe: dom.wireframe.checked,
+    transparent: true,
+    opacity: 0,
+  });
+  const buildings = new THREE.InstancedMesh(geometry, material, count);
+  const transform = new THREE.Object3D();
+  let index = 0;
+
+  for (let row = 0; row < gridSize; row += 1) {
+    for (let column = 0; column < gridSize; column += 1) {
+      const localX = (column - (gridSize - 1) / 2) * spacing;
+      const localZ = (row - (gridSize - 1) / 2) * spacing;
+      const variation = 0.82
+        + Math.abs(Math.sin(node.x * 0.031 + node.z * 0.017 + index * 1.73)) * 1.25;
+      const height = width * variation;
+      const groundHeight = terrainHeight(node.x + localX, node.z + localZ);
+      transform.position.set(localX, groundHeight + height / 2 + 0.15, localZ);
+      transform.scale.set(1, height, 1);
+      transform.updateMatrix();
+      buildings.setMatrixAt(index, transform.matrix);
+      index += 1;
+    }
+  }
+
+  buildings.instanceMatrix.needsUpdate = true;
+  buildings.castShadow = !dom.wireframe.checked && node.level > 1;
+  buildings.receiveShadow = !dom.wireframe.checked;
+  buildings.userData.houseCount = count;
+  return buildings;
+}
+
 function addResidentTile(node) {
   const material = new THREE.MeshStandardMaterial({
     color: palette[node.level],
@@ -621,9 +665,12 @@ function addResidentTile(node) {
   mesh.receiveShadow = !dom.wireframe.checked;
   mesh.userData.targetOpacity = 0.88;
   mesh.userData.node = node;
+  const buildings = createBuildings(node);
+  mesh.add(buildings);
   tilesGroup.add(mesh);
   resident.set(node.id, {
     mesh,
+    buildings,
     node,
     born: simulationFrame,
     lastWanted: simulationFrame,
@@ -636,6 +683,9 @@ function removeResidentTile(id) {
   if (!entry) return;
   if (hoveredMesh === entry.mesh) clearTileHover();
   tilesGroup.remove(entry.mesh);
+  entry.mesh.remove(entry.buildings);
+  entry.buildings.geometry.dispose();
+  entry.buildings.material.dispose();
   entry.mesh.geometry.dispose();
   entry.mesh.material.dispose();
   resident.delete(id);
@@ -646,16 +696,23 @@ function updateTileTransitions() {
   resident.forEach((entry) => {
     const target = entry.evicting ? 0.32 : entry.mesh.userData.targetOpacity;
     entry.mesh.material.opacity = THREE.MathUtils.lerp(entry.mesh.material.opacity, target, 0.12);
+    entry.buildings.material.opacity = THREE.MathUtils.lerp(entry.buildings.material.opacity, target, 0.12);
   });
 }
 
 function updateMetrics() {
   const active = [...resident.values()].filter((entry) => !entry.evicting);
-  const vertexCount = active.reduce((sum, entry) => sum + entry.mesh.geometry.attributes.position.count, 0);
+  const vertexCount = active.reduce(
+    (sum, entry) => sum
+      + entry.mesh.geometry.attributes.position.count
+      + entry.buildings.geometry.attributes.position.count * entry.buildings.count,
+    0,
+  );
   const memoryMB = vertexCount * 36 / 1024 / 1024;
   const leafSize = ROOT_SIZE / (2 ** MAX_LEVEL);
   const fullDetailTiles = Math.max(1, Math.ceil(Math.PI * Number(dom.radius.value) ** 2 / leafSize ** 2));
-  const fullDetailMemory = fullDetailTiles * 81 * 36 / 1024 / 1024;
+  const fullDetailVertices = 81 + 24 * ((MAX_LEVEL + 1) ** 2);
+  const fullDetailMemory = fullDetailTiles * fullDetailVertices * 36 / 1024 / 1024;
   const saving = Math.max(0, Math.round((1 - memoryMB / Math.max(fullDetailMemory, 0.1)) * 100));
   dom.footprint.textContent = evaluatedCount;
   dom.wanted.textContent = wantedIds.size;
@@ -666,12 +723,83 @@ function updateMetrics() {
   dom.saving.textContent = `${saving}% below full-detail footprint`;
 }
 
-function clearTileHover() {
-  if (hoveredMesh) {
-    hoveredMesh.material.emissive.setHex(0x000000);
-    hoveredMesh.material.emissiveIntensity = 0;
-    hoveredMesh.renderOrder = 0;
+function createTileOutline(node) {
+  const points = [];
+  const half = node.size * 0.965 / 2;
+  const segmentsPerEdge = 12;
+  const addPoint = (localX, localZ) => {
+    points.push(new THREE.Vector3(
+      localX,
+      terrainHeight(node.x + localX, node.z + localZ) + 0.55,
+      localZ,
+    ));
+  };
+
+  for (let i = 0; i < segmentsPerEdge; i += 1) {
+    const t = i / segmentsPerEdge;
+    addPoint(-half + t * half * 2, -half);
   }
+  for (let i = 0; i < segmentsPerEdge; i += 1) {
+    const t = i / segmentsPerEdge;
+    addPoint(half, -half + t * half * 2);
+  }
+  for (let i = 0; i < segmentsPerEdge; i += 1) {
+    const t = i / segmentsPerEdge;
+    addPoint(half - t * half * 2, half);
+  }
+  for (let i = 0; i < segmentsPerEdge; i += 1) {
+    const t = i / segmentsPerEdge;
+    addPoint(-half, half - t * half * 2);
+  }
+
+  const geometry = new THREE.BufferGeometry().setFromPoints(points);
+  const material = new THREE.LineBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.98,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const outline = new THREE.LineLoop(geometry, material);
+  outline.renderOrder = 10;
+  return outline;
+}
+
+function removeTileHighlight(mesh) {
+  if (!mesh) return;
+  mesh.material.emissive.setHex(0x000000);
+  mesh.material.emissiveIntensity = 0;
+  const entry = resident.get(mesh.userData.node.id);
+  if (entry) {
+    entry.buildings.material.emissive.setHex(0x000000);
+    entry.buildings.material.emissiveIntensity = 0;
+  }
+  if (hoverOutline) {
+    hoverOutline.parent?.remove(hoverOutline);
+    hoverOutline.geometry.dispose();
+    hoverOutline.material.dispose();
+    hoverOutline = null;
+  }
+  mesh.renderOrder = 0;
+}
+
+function applyTileHighlight(mesh) {
+  const entry = resident.get(mesh.userData.node.id);
+  if (!entry) return;
+  if (dom.wireframe.checked) {
+    mesh.material.emissive.setHex(0xffffff);
+    mesh.material.emissiveIntensity = 1.25;
+    entry.buildings.material.emissive.setHex(0xffffff);
+    entry.buildings.material.emissiveIntensity = 1.25;
+  } else {
+    hoverOutline = createTileOutline(entry.node);
+    mesh.add(hoverOutline);
+  }
+  mesh.renderOrder = 2;
+}
+
+function clearTileHover() {
+  removeTileHighlight(hoveredMesh);
   hoveredMesh = null;
   dom.tileInfo.hidden = true;
 }
@@ -684,7 +812,9 @@ function tileLifecycle(entry) {
 
 function showTileInfo(entry, x, y) {
   const { node, mesh } = entry;
-  const vertices = mesh.geometry.attributes.position.count;
+  const houses = entry.buildings.count;
+  const vertices = mesh.geometry.attributes.position.count
+    + entry.buildings.geometry.attributes.position.count * houses;
   dom.tileInfo.innerHTML = `
     <div class="tile-info-heading">
       <strong>${node.id}</strong>
@@ -694,6 +824,7 @@ function showTileInfo(entry, x, y) {
       <dt>LOD level</dt><dd>${node.level}</dd>
       <dt>Tile size</dt><dd>${node.size.toFixed(0)} × ${node.size.toFixed(0)}</dd>
       <dt>Center</dt><dd>${node.x.toFixed(0)}, ${node.z.toFixed(0)}</dd>
+      <dt>Houses</dt><dd>${houses}</dd>
       <dt>Vertices</dt><dd>${vertices}</dd>
     </dl>
   `;
@@ -719,9 +850,7 @@ function handleTileHover(event) {
   if (hoveredMesh !== hit.object) {
     clearTileHover();
     hoveredMesh = hit.object;
-    hoveredMesh.material.emissive.setHex(0xffffff);
-    hoveredMesh.material.emissiveIntensity = 1.25;
-    hoveredMesh.renderOrder = 2;
+    applyTileHighlight(hoveredMesh);
   }
 
   const entry = resident.get(hit.object.userData.node.id);
@@ -818,7 +947,15 @@ dom.wireframe.addEventListener('change', () => {
     entry.mesh.castShadow = !dom.wireframe.checked && entry.node.level > 1;
     entry.mesh.receiveShadow = !dom.wireframe.checked;
     entry.mesh.material.needsUpdate = true;
+    entry.buildings.material.wireframe = dom.wireframe.checked;
+    entry.buildings.castShadow = !dom.wireframe.checked && entry.node.level > 1;
+    entry.buildings.receiveShadow = !dom.wireframe.checked;
+    entry.buildings.material.needsUpdate = true;
   });
+  if (hoveredMesh) {
+    removeTileHighlight(hoveredMesh);
+    applyTileHighlight(hoveredMesh);
+  }
 });
 dom.reset.addEventListener('click', resetCamera);
 dom.canvas.addEventListener('pointermove', handleTileHover);

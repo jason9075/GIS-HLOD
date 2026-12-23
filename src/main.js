@@ -1,10 +1,24 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import renderMathInElement from 'katex/dist/contrib/auto-render';
-import 'katex/dist/katex.min.css';
-import Prism from 'prismjs';
-import 'prismjs/components/prism-javascript.js';
-import 'prism-themes/themes/prism-nord.css';
+import {
+  CACHED_OPACITY,
+  EVICT_AFTER,
+  EVICT_COLOR,
+  EVICT_WARNING,
+  EVICTING_OPACITY,
+  MAX_LEVEL,
+  OPACITY_EASING,
+  PALETTE,
+  ROOT_SIZE,
+  TILE_OPACITY,
+  cameraDistance,
+  placeBuildings,
+  selectTiles,
+  splitDistanceAt,
+  terrainHeight,
+  terrainSegments,
+} from './hlod.js';
+import { createLesson } from './lesson.js';
 
 const style = document.createElement('style');
 style.textContent = `
@@ -76,7 +90,7 @@ style.textContent = `
     letter-spacing: 0.13em;
     text-transform: uppercase;
   }
-  .header-actions, .modal-actions { display: flex; align-items: center; gap: 10px; }
+  .header-actions { display: flex; align-items: center; gap: 10px; }
   .live-indicator {
     display: flex;
     align-items: center;
@@ -223,7 +237,7 @@ style.textContent = `
     margin-bottom: 20px;
   }
   .panel-heading h2 { font-size: 1rem; letter-spacing: -0.02em; }
-  .text-button, .modal-toggle {
+  .text-button {
     border: 0;
     border-bottom: 1px solid var(--ink);
     background: transparent;
@@ -343,45 +357,6 @@ style.textContent = `
     background: var(--acid);
     transition: width 200ms ease;
   }
-  #math-modal[hidden] { display: none; }
-  #math-modal {
-    position: fixed;
-    inset: 0;
-    z-index: 50;
-    display: grid;
-    place-items: center;
-    padding: 16px;
-    background: rgba(10, 18, 13, 0.78);
-    backdrop-filter: blur(7px);
-  }
-  .modal-panel {
-    width: min(760px, 100%);
-    max-height: min(780px, calc(100vh - 32px));
-    overflow: auto;
-    border: 1px solid var(--ink);
-    border-radius: 5px;
-    background: var(--panel);
-    box-shadow: 8px 8px 0 var(--acid);
-  }
-  .modal-header {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 18px;
-    padding: 20px 22px;
-    border-bottom: 1px solid var(--ink);
-    background: var(--panel);
-  }
-  .modal-header h2 { font-size: 1.25rem; }
-  .modal-toggle { min-width: 48px; padding: 5px 2px; }
-  .modal-body { display: grid; gap: 16px; padding: 22px; color: #293029; font-size: 0.88rem; line-height: 1.7; }
-  .modal-body h3 { margin: 8px 0 -8px; color: var(--green); font-size: 0.9rem; }
-  .modal-body p { margin: 0; }
-  .modal-body pre[class*="language-"] { margin: 0; border-radius: 4px; font-size: 0.78rem; }
-  .katex-display { overflow-x: auto; overflow-y: hidden; }
   @media (max-width: 860px) {
     body { overflow: auto; }
     #app {
@@ -426,9 +401,6 @@ const dom = {
   tileInfo: $('#tile-info'),
   modal: $('#math-modal'),
   openMath: $('#open-math'),
-  closeMath: $('#close-math'),
-  language: $('#language-toggle'),
-  mathContent: $('#math-content'),
 };
 
 const renderer = new THREE.WebGLRenderer({ canvas: dom.canvas, antialias: true, alpha: false });
@@ -502,100 +474,21 @@ footprintRing.rotation.x = -Math.PI / 2;
 footprintRing.position.y = -1.9;
 scene.add(footprintRing);
 
-const palette = [0x5a8dee, 0x72c286, 0xffd166, 0xff6b5e];
-const ROOT_SIZE = 256;
-const MAX_LEVEL = 3;
-const EVICT_AFTER = 26;
-const BUILDING_CELL_SIZE = 8;
-const LOD_BUILDING_DENSITY = [0.05, 0.18, 0.5, 1];
 const resident = new Map();
 let wantedIds = new Set();
 let evaluatedCount = 0;
 let evictedTotal = 0;
 let simulationFrame = 0;
-let modalLanguage = 'en';
-
-function terrainHeight(x, z) {
-  const broad = Math.sin(x * 0.055) * 2.2 + Math.cos(z * 0.047) * 1.7;
-  const ridge = Math.sin((x + z) * 0.095) * 0.7;
-  const basin = -2.5 * Math.exp(-(x * x + z * z) / 1250);
-  return broad + ridge + basin;
-}
-
-function hash2D(x, z, salt = 0) {
-  let value = Math.imul(x, 374761393) ^ Math.imul(z, 668265263) ^ Math.imul(salt, 1442695041);
-  value = Math.imul(value ^ (value >>> 13), 1274126177);
-  return ((value ^ (value >>> 16)) >>> 0) / 4294967296;
-}
-
-function urbanDensityAt(x, z) {
-  const districts = 0.58
-    + Math.sin(x * 0.025) * 0.2
-    + Math.cos(z * 0.032) * 0.14
-    + Math.sin((x - z) * 0.018) * 0.12;
-  return THREE.MathUtils.clamp(districts, 0.22, 1);
-}
-
-function terrainSlopeAt(x, z) {
-  const sampleDistance = 2;
-  const slopeX = terrainHeight(x + sampleDistance, z) - terrainHeight(x - sampleDistance, z);
-  const slopeZ = terrainHeight(x, z + sampleDistance) - terrainHeight(x, z - sampleDistance);
-  return Math.hypot(slopeX, slopeZ) / (sampleDistance * 2);
-}
-
-function nodeId(level, x, z) {
-  return `L${level}-${x.toFixed(2)}-${z.toFixed(2)}`;
-}
-
-function makeNode(level, x, z, size) {
-  return { id: nodeId(level, x, z), level, x, z, size };
-}
-
-function childNodes(node) {
-  const size = node.size / 2;
-  const offset = size / 2;
-  return [
-    makeNode(node.level + 1, node.x - offset, node.z - offset, size),
-    makeNode(node.level + 1, node.x + offset, node.z - offset, size),
-    makeNode(node.level + 1, node.x - offset, node.z + offset, size),
-    makeNode(node.level + 1, node.x + offset, node.z + offset, size),
-  ];
-}
-
-function intersectsFootprint(node, centerX, centerZ, radius) {
-  const half = node.size / 2;
-  const closestX = THREE.MathUtils.clamp(centerX, node.x - half, node.x + half);
-  const closestZ = THREE.MathUtils.clamp(centerZ, node.z - half, node.z + half);
-  return Math.hypot(centerX - closestX, centerZ - closestZ) <= radius;
-}
 
 function evaluateQuadtree() {
-  const nextWanted = new Map();
-  evaluatedCount = 0;
-  const radius = Number(dom.radius.value);
-  const splitThreshold = Number(dom.threshold.value);
-  const centerX = controls.target.x;
-  const centerZ = controls.target.z;
-  const roots = [
-    makeNode(0, -ROOT_SIZE / 2, -ROOT_SIZE / 2, ROOT_SIZE),
-    makeNode(0, ROOT_SIZE / 2, -ROOT_SIZE / 2, ROOT_SIZE),
-    makeNode(0, -ROOT_SIZE / 2, ROOT_SIZE / 2, ROOT_SIZE),
-    makeNode(0, ROOT_SIZE / 2, ROOT_SIZE / 2, ROOT_SIZE),
-  ];
-
-  function visit(node) {
-    evaluatedCount += 1;
-    if (!intersectsFootprint(node, centerX, centerZ, radius)) return;
-    const spatialDistance = Math.hypot(node.x - camera.position.x, node.z - camera.position.z, camera.position.y);
-    const splitDistance = (radius * splitThreshold * 2.65) / (2 ** node.level);
-    if (node.level < MAX_LEVEL && spatialDistance < splitDistance) {
-      childNodes(node).forEach(visit);
-    } else {
-      nextWanted.set(node.id, node);
-    }
-  }
-
-  roots.forEach(visit);
+  const { wanted: nextWanted, evaluated } = selectTiles({
+    centerX: controls.target.x,
+    centerZ: controls.target.z,
+    eye: camera.position,
+    radius: Number(dom.radius.value),
+    splitThreshold: Number(dom.threshold.value),
+  });
+  evaluatedCount = evaluated;
   wantedIds = new Set(nextWanted.keys());
 
   nextWanted.forEach((node) => {
@@ -603,8 +496,8 @@ function evaluateQuadtree() {
     if (existing) {
       existing.lastWanted = simulationFrame;
       existing.evicting = false;
-      existing.mesh.material.color.setHex(palette[node.level]);
-      existing.buildings.material.color.setHex(palette[node.level]);
+      existing.mesh.material.color.setHex(PALETTE[node.level]);
+      existing.buildings.material.color.setHex(PALETTE[node.level]);
       return;
     }
     addResidentTile(node);
@@ -613,17 +506,17 @@ function evaluateQuadtree() {
   resident.forEach((entry, id) => {
     if (wantedIds.has(id)) return;
     const age = simulationFrame - entry.lastWanted;
-    if (age > EVICT_AFTER - 8 && !entry.evicting) {
+    if (age > EVICT_AFTER - EVICT_WARNING && !entry.evicting) {
       entry.evicting = true;
-      entry.mesh.material.color.setHex(0xff3248);
-      entry.buildings.material.color.setHex(0xff3248);
+      entry.mesh.material.color.setHex(EVICT_COLOR);
+      entry.buildings.material.color.setHex(EVICT_COLOR);
     }
     if (age > EVICT_AFTER) removeResidentTile(id);
   });
 }
 
 function createTerrainGeometry(node) {
-  const segments = Math.max(2, 8 - node.level);
+  const segments = terrainSegments(node.level);
   const geometry = new THREE.PlaneGeometry(node.size * 0.965, node.size * 0.965, segments, segments);
   const positions = geometry.attributes.position;
   for (let i = 0; i < positions.count; i += 1) {
@@ -637,46 +530,10 @@ function createTerrainGeometry(node) {
 }
 
 function createBuildings(node) {
-  const placements = [];
-  const minX = node.x - node.size / 2;
-  const maxX = node.x + node.size / 2;
-  const minZ = node.z - node.size / 2;
-  const maxZ = node.z + node.size / 2;
-  const startCellX = Math.floor(minX / BUILDING_CELL_SIZE);
-  const endCellX = Math.ceil(maxX / BUILDING_CELL_SIZE);
-  const startCellZ = Math.floor(minZ / BUILDING_CELL_SIZE);
-  const endCellZ = Math.ceil(maxZ / BUILDING_CELL_SIZE);
-  const lodDensity = LOD_BUILDING_DENSITY[node.level];
-
-  for (let cellZ = startCellZ; cellZ < endCellZ; cellZ += 1) {
-    for (let cellX = startCellX; cellX < endCellX; cellX += 1) {
-      const jitterX = (hash2D(cellX, cellZ, 11) - 0.5) * BUILDING_CELL_SIZE * 0.56;
-      const jitterZ = (hash2D(cellX, cellZ, 23) - 0.5) * BUILDING_CELL_SIZE * 0.56;
-      const worldX = (cellX + 0.5) * BUILDING_CELL_SIZE + jitterX;
-      const worldZ = (cellZ + 0.5) * BUILDING_CELL_SIZE + jitterZ;
-      if (worldX < minX || worldX >= maxX || worldZ < minZ || worldZ >= maxZ) continue;
-
-      const priority = hash2D(cellX, cellZ, 37);
-      const urbanDensity = urbanDensityAt(worldX, worldZ);
-      if (priority >= lodDensity * urbanDensity || terrainSlopeAt(worldX, worldZ) > 0.28) continue;
-
-      const width = 2.4 + hash2D(cellX, cellZ, 41) * 2.4;
-      const depth = 2.4 + hash2D(cellX, cellZ, 43) * 2.4;
-      const height = Math.min(18, width * (0.9 + hash2D(cellX, cellZ, 47) * 3.1));
-      placements.push({
-        localX: worldX - node.x,
-        localZ: worldZ - node.z,
-        width,
-        depth,
-        height,
-        rotation: (hash2D(cellX, cellZ, 53) - 0.5) * 0.32,
-      });
-    }
-  }
-
+  const placements = placeBuildings(node);
   const geometry = new THREE.BoxGeometry(1, 1, 1);
   const material = new THREE.MeshStandardMaterial({
-    color: palette[node.level],
+    color: PALETTE[node.level],
     roughness: 0.72,
     metalness: 0.04,
     wireframe: dom.wireframe.checked,
@@ -706,7 +563,7 @@ function createBuildings(node) {
 
 function addResidentTile(node) {
   const material = new THREE.MeshStandardMaterial({
-    color: palette[node.level],
+    color: PALETTE[node.level],
     roughness: 0.8,
     metalness: 0.03,
     wireframe: dom.wireframe.checked,
@@ -717,7 +574,7 @@ function addResidentTile(node) {
   mesh.position.set(node.x, 0, node.z);
   mesh.castShadow = !dom.wireframe.checked && node.level > 1;
   mesh.receiveShadow = !dom.wireframe.checked;
-  mesh.userData.targetOpacity = 0.88;
+  mesh.userData.targetOpacity = TILE_OPACITY;
   mesh.userData.node = node;
   const buildings = createBuildings(node);
   mesh.add(buildings);
@@ -749,12 +606,12 @@ function removeResidentTile(id) {
 function updateTileTransitions() {
   resident.forEach((entry, id) => {
     const target = entry.evicting
-      ? 0.22
+      ? EVICTING_OPACITY
       : wantedIds.has(id)
         ? entry.mesh.userData.targetOpacity
-        : 0.06;
-    entry.mesh.material.opacity = THREE.MathUtils.lerp(entry.mesh.material.opacity, target, 0.12);
-    entry.buildings.material.opacity = THREE.MathUtils.lerp(entry.buildings.material.opacity, target, 0.12);
+        : CACHED_OPACITY;
+    entry.mesh.material.opacity = THREE.MathUtils.lerp(entry.mesh.material.opacity, target, OPACITY_EASING);
+    entry.buildings.material.opacity = THREE.MathUtils.lerp(entry.buildings.material.opacity, target, OPACITY_EASING);
   });
 }
 
@@ -878,8 +735,8 @@ function showTileInfo(entry, x, y) {
   const splitThreshold = Number(dom.threshold.value);
   
   // LOD 判定改用與攝影機的實際距離
-  const spatialDistance = Math.hypot(node.x - camera.position.x, node.z - camera.position.z, camera.position.y);
-  const splitDistance = (radius * splitThreshold * 2.65) / (2 ** node.level);
+  const spatialDistance = cameraDistance(node, camera.position);
+  const splitDistance = splitDistanceAt(node.level, radius, splitThreshold);
 
   const geometricError = node.size * 0.1;
   const h = dom.canvas.clientHeight;
@@ -942,72 +799,18 @@ function handleTileHover(event) {
   if (entry) showTileInfo(entry, pointerClientX - rect.left, pointerClientY - rect.top);
 }
 
-const modalCopy = {
-  en: `
-    <p>Hierarchical Level of Detail treats terrain as a quadtree. Each tile at level $l$ covers one quarter of its parent and has linear size $s_l = s_0 / 2^l$.</p>
-    <h3>Footprint intersection</h3>
-    <p>A tile survives the first stage when the distance from the camera footprint center to the closest point on its axis-aligned bounds is within the visible radius $r$:</p>
-    <p>$$d_{AABB}(c, T) \\le r$$</p>
-    <h3>Wanted resolution</h3>
-    <p>The demo refines a visible tile when its distance $d$ falls below a level-dependent split threshold. This is a compact approximation of screen-space error:</p>
-    <p>$$d < \\frac{r\\tau}{2^l}, \\qquad SSE \\approx \\frac{e_l h}{2d\\tan(\\phi/2)}$$</p>
-    <p>Here $\\tau$ is the interactive split control, $e_l$ is geometric error, $h$ is viewport height, and $\\phi$ is vertical field of view.</p>
-    <h3>Resident and eviction sets</h3>
-    <p>Wanted tiles enter the resident set. Tiles that stop being wanted remain cached for several frames, then the least-recently-used candidates release their geometry and material resources.</p>
-    <h3>Stable procedural buildings</h3>
-    <p>Every world-space cell receives a deterministic priority $q = H(i,j,s)$ from its coordinates and a fixed seed. LOD only changes the density threshold, so coarse buildings remain at exactly the same positions as detail increases:</p>
-    <p>$$B_l(i,j) = [q < \\rho_l\\,u(x,z)], \\qquad \\rho_0 < \\rho_1 < \\rho_2 < \\rho_3$$</p>
-    <p>The urban field $u(x,z)$ creates districts, while a terrain-slope test prevents buildings from appearing on steep ground.</p>
-    <pre><code class="language-js">if (intersectsFootprint(tile, cameraRadius)) {
-  distance < splitDistance(tile.level)
-    ? visit(tile.children)
-    : wanted.add(tile.id);
-}
-
-if (frame - tile.lastWanted > cacheTTL) {
-  tile.geometry.dispose();
-  tile.material.dispose();
-}</code></pre>
-  `,
-  zhTW: `
-    <p>階層式細節層級會把地形組織成四元樹。第 $l$ 層的每個圖磚涵蓋父節點四分之一的面積，邊長為 $s_l = s_0 / 2^l$。</p>
-    <h3>可視範圍交集</h3>
-    <p>第一階段計算相機覆蓋中心到圖磚軸對齊邊界最近點的距離；若小於可視半徑 $r$，圖磚才會繼續接受評估：</p>
-    <p>$$d_{AABB}(c, T) \\le r$$</p>
-    <h3>目標解析度</h3>
-    <p>當可視圖磚的距離 $d$ 小於隨層級遞減的切分門檻時，系統會細分它。這是螢幕空間誤差的簡化近似：</p>
-    <p>$$d < \\frac{r\\tau}{2^l}, \\qquad SSE \\approx \\frac{e_l h}{2d\\tan(\\phi/2)}$$</p>
-    <p>其中 $\\tau$ 是互動式切分參數，$e_l$ 是幾何誤差，$h$ 是視窗高度，$\\phi$ 則是垂直視角。</p>
-    <h3>常駐與淘汰集合</h3>
-    <p>目標圖磚會加入常駐集合。離開目標集合的圖磚會暫存在快取數個影格；超過期限後，最久未使用的候選圖磚會釋放幾何與材質資源。</p>
-    <h3>穩定的程序化建築</h3>
-    <p>每個世界座標格網都會依座標與固定種子取得決定性的優先值 $q = H(i,j,s)$。LOD 只改變密度門檻，因此細節提升時，原有建築會保持在完全相同的位置：</p>
-    <p>$$B_l(i,j) = [q < \\rho_l\\,u(x,z)], \\qquad \\rho_0 < \\rho_1 < \\rho_2 < \\rho_3$$</p>
-    <p>城市密度場 $u(x,z)$ 會形成疏密不同的街區，地形坡度測試則避免建築出現在過陡的地面上。</p>
-    <pre><code class="language-js">if (intersectsFootprint(tile, cameraRadius)) {
-  distance < splitDistance(tile.level)
-    ? visit(tile.children)
-    : wanted.add(tile.id);
-}
-
-if (frame - tile.lastWanted > cacheTTL) {
-  tile.geometry.dispose();
-  tile.material.dispose();
-}</code></pre>
-  `,
-};
-
-function renderModal() {
-  dom.mathContent.innerHTML = modalCopy[modalLanguage];
-  renderMathInElement(dom.mathContent, {
-    delimiters: [
-      { left: '$$', right: '$$', display: true },
-      { left: '$', right: '$', display: false },
-    ],
-    throwOnError: false,
-  });
-  Prism.highlightAllUnder(dom.mathContent);
-}
+const lesson = createLesson({
+  modal: dom.modal,
+  background: $('#app'),
+  opener: dom.openMath,
+  readSimulation: () => ({
+    centerX: controls.target.x,
+    centerZ: controls.target.z,
+    eye: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+    radius: Number(dom.radius.value),
+    splitThreshold: Number(dom.threshold.value),
+  }),
+});
 
 function resize() {
   const width = dom.viewport.clientWidth;
@@ -1090,24 +893,9 @@ dom.canvas.addEventListener('pointerleave', () => {
   clearTileHover();
 });
 controls.addEventListener('change', () => handleTileHover());
-dom.openMath.addEventListener('click', () => {
-  renderModal();
-  dom.modal.hidden = false;
-  dom.closeMath.focus();
-});
-dom.closeMath.addEventListener('click', () => {
-  dom.modal.hidden = true;
-  dom.openMath.focus();
-});
-dom.language.addEventListener('click', () => {
-  modalLanguage = modalLanguage === 'en' ? 'zhTW' : 'en';
-  renderModal();
-});
-dom.modal.addEventListener('click', (event) => {
-  if (event.target === dom.modal) dom.closeMath.click();
-});
+dom.openMath.addEventListener('click', lesson.open);
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !dom.modal.hidden) dom.closeMath.click();
+  if (!dom.modal.hidden) return;
   if (isTypingTarget(event.target)) return;
   if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight'].includes(event.code)) {
     pressedMovementKeys.add(event.code);

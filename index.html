@@ -88,18 +88,20 @@
   </main>
 
   <div id="math-modal" role="dialog" aria-modal="true" aria-labelledby="math-title" hidden>
-    <div class="modal-panel">
-      <div class="modal-header">
-        <div>
-          <p class="panel-index">HLOD THEORY</p>
-          <h2 id="math-title">Math Behind the Pipeline</h2>
+    <div class="lesson">
+      <header class="lesson-bar">
+        <p class="lesson-heading"></p>
+        <div class="lesson-actions">
+          <div class="lesson-lang" role="group" aria-label="Language / 語言">
+            <button type="button" data-lang="en" lang="en">EN</button>
+            <button type="button" data-lang="zhTW" lang="zh-Hant">中文</button>
+          </div>
+          <button id="close-math" class="lesson-close" type="button"></button>
         </div>
-        <div class="modal-actions">
-          <button id="language-toggle" class="modal-toggle" type="button">Eng/中</button>
-          <button id="close-math" class="modal-toggle" type="button" aria-label="Close">Close</button>
-        </div>
-      </div>
-      <div id="math-content" class="modal-body"></div>
+        <div class="lesson-progress" aria-hidden="true"><span></span></div>
+      </header>
+      <nav class="lesson-nav"></nav>
+      <article id="math-content" class="lesson-body" tabindex="-1"></article>
     </div>
   </div>
 </body>

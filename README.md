@@ -18,7 +18,8 @@ in world space while their displayed density increases at higher LOD levels.
 - Resident, wanted, footprint, eviction, and memory statistics
 - Tile hover inspection with solid-mode outline highlighting
 - Wireframe mode without terrain or building shadows
-- English and Traditional Chinese mathematical explanation modal
+- Illustrated lesson in English and Traditional Chinese, with interactive figures
+  that run the same selection code as the simulation (`src/hlod.js`)
 - KaTeX formula rendering and Prism.js syntax highlighting
 - Responsive desktop and mobile layout
 - GitHub Pages deployment workflow

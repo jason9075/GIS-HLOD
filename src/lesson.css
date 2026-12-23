@@ -1,0 +1,269 @@
+/* Lesson sheet. Headings use KaTeX's own text face so prose and formulas share one voice. */
+#math-modal {
+  --field: #152019;
+  --serif: KaTeX_Main, "Noto Serif TC", "Noto Serif CJK TC", "Songti TC", serif;
+  --mono: "SFMono-Regular", Consolas, monospace;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(10, 18, 13, 0.8);
+}
+#math-modal[hidden] { display: none; }
+
+.lesson {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / 212px minmax(0, 1fr);
+  width: min(1180px, 100%);
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+  background: var(--panel);
+  animation: lesson-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes lesson-in {
+  from { opacity: 0; transform: translateY(14px); }
+}
+
+/* Top bar */
+.lesson-bar {
+  position: relative;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 56px;
+  padding: 0 20px 0 28px;
+  border-bottom: 1px solid var(--ink);
+}
+.lesson-heading { font-size: 0.86rem; font-weight: 650; }
+.lesson-actions { display: flex; align-items: center; gap: 10px; }
+.lesson-actions button {
+  min-height: 32px;
+  padding: 0 13px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.lesson-lang { display: flex; overflow: hidden; border: 1px solid var(--ink); border-radius: 99px; }
+.lesson-lang button:focus-visible { outline-offset: -3px; }
+.lesson-lang button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
+.lesson-actions .lesson-close { border: 1px solid var(--ink); border-radius: 99px; background: var(--acid); }
+.lesson-lang button[aria-pressed="false"]:hover { background: #e3e7dd; }
+.lesson-actions .lesson-close:hover { background: #d6fa6b; }
+.lesson-progress { position: absolute; inset: auto 0 -1px; height: 3px; pointer-events: none; }
+.lesson-progress span {
+  display: block;
+  height: 100%;
+  background: var(--green);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+/* Chapter list: a line through the pipeline with one stop per stage */
+.lesson-nav {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 44px 16px 24px 28px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+}
+.lesson-nav button {
+  position: relative;
+  padding: 9px 0 9px 24px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.lesson-nav button::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 5px;
+  width: 1px;
+  background: var(--line);
+}
+.lesson-nav button:first-child::before { top: 50%; }
+.lesson-nav button:last-child::before { bottom: 50%; }
+.lesson-nav button::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 11px;
+  height: 11px;
+  border: 1px solid #a5ada2;
+  border-radius: 50%;
+  background: var(--panel);
+  transform: translateY(-50%);
+}
+.lesson-nav button:hover { color: var(--ink); }
+.lesson-nav button[aria-current] { color: var(--ink); font-weight: 700; }
+.lesson-nav button[aria-current]::after {
+  border-color: var(--ink);
+  background: var(--acid);
+  box-shadow: 0 0 0 3px var(--panel), 0 0 0 4px var(--ink);
+}
+
+/* Reading column */
+.lesson-body {
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 52px clamp(20px, 5vw, 64px) 72px;
+  color: #293029;
+  font-size: 1rem;
+  line-height: 1.7;
+}
+.lesson-body:focus { outline: none; }
+.lesson-body:lang(zh-Hant) { line-height: 1.9; }
+.lesson-body:lang(zh-Hant) em { font-style: normal; font-weight: 650; }
+.lesson-body p { max-width: 38em; text-wrap: pretty; }
+.lesson-body section { padding-top: 76px; }
+.lesson-body section > * + * { margin-top: 18px; }
+.lesson-hero h2, .lesson-body h3, .lesson-body h4 {
+  color: var(--ink);
+  font-family: var(--serif);
+  font-weight: 400;
+  text-wrap: balance;
+}
+.lesson-hero h2 { font-size: clamp(2.2rem, 5vw, 3.5rem); line-height: 1.1; letter-spacing: -0.02em; }
+.lesson-hero p { margin-top: 20px; font-size: 1.14rem; }
+.lesson-body h3 { margin: 0; font-size: clamp(1.55rem, 3vw, 2rem); line-height: 1.25; }
+.lesson-body section > h4 { margin: 44px 0 0; font-size: 1.3rem; line-height: 1.35; }
+
+/* Formula beside the meaning of its symbols */
+.lesson-eq {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: 16px 36px;
+  padding: 22px 0;
+  border-block: 1px solid var(--line);
+}
+.lesson-body section > .lesson-eq { margin-block: 28px; }
+.lesson-eq .katex-display { margin: 0; padding: 4px 0; overflow: auto hidden; font-size: 1.32rem; }
+.lesson-eq dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+.lesson-eq dt { min-width: 1.4em; color: var(--ink); }
+.lesson-eq dd { margin: 0; color: #4d574e; }
+
+/* Figures share the dark field of the 3D viewport */
+.lesson-body figure { margin: 32px 0 0; }
+.lesson-body figcaption {
+  max-width: 44em;
+  margin-top: 12px;
+  color: #566058;
+  font-size: 0.88rem;
+  line-height: 1.65;
+}
+.lesson-fig {
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--field);
+  color: rgba(255, 255, 255, 0.84);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+.lesson-fig svg { display: block; width: 100%; }
+.lesson-fig i { display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 2px; }
+
+.lesson-quad {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px 20px;
+  padding: 26px 24px 22px;
+}
+.lesson-quad p { display: grid; margin-top: 14px; color: rgba(255, 255, 255, 0.7); font-size: 0.8rem; }
+.lesson-quad b { color: #fff; font-size: 0.9rem; }
+
+.lesson-map svg { cursor: grab; }
+.lesson-map svg.dragging { cursor: grabbing; }
+.lesson-map svg:focus { outline: none; }
+.lesson-map svg:focus-visible { outline: 3px solid var(--acid); outline-offset: -3px; }
+.lesson-handle { touch-action: none; }
+.lesson-handle .hit { fill: transparent; }
+.lesson-handle .halo { fill: var(--field); fill-opacity: 0.55; stroke: #fff; stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.lesson-handle .dot { fill: var(--acid); }
+.lesson-map svg:hover .halo, .dragging .halo { stroke: var(--acid); }
+.lesson-var, .lesson-tag { fill: #fff; stroke: var(--field); paint-order: stroke; text-anchor: middle; }
+.lesson-var { font-family: KaTeX_Math, serif; font-style: italic; }
+.lesson-tag { font-weight: 650; }
+
+.lesson-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 16px 36px;
+  padding: 18px 24px 20px;
+}
+.lesson-split { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+.lesson-split .lesson-controls { grid-template-columns: minmax(0, 1fr); align-content: center; gap: 20px; }
+.lesson-slider { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 9px; }
+.lesson-slider output { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.lesson-slider input { grid-column: 1 / -1; margin: 0; }
+.lesson-fig input[type="range"] { background: rgba(255, 255, 255, 0.28); }
+.lesson-verdict { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.lesson-verdict var { font-family: KaTeX_Math, serif; font-size: 1.15em; }
+.lesson-verdict strong { margin-left: auto; font-size: 0.9rem; }
+.lesson-verdict .yes { color: var(--yellow); }
+.lesson-verdict .no { color: rgba(255, 255, 255, 0.62); }
+
+.lesson-fig table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.lesson-fig th, .lesson-fig td { padding: 7px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.14); text-align: right; }
+.lesson-fig th:first-child { text-align: left; }
+.lesson-fig thead th { color: rgba(255, 255, 255, 0.62); font-size: 0.76rem; font-weight: 500; }
+.lesson-total strong { color: var(--acid); font-size: 1.15em; }
+
+.lesson-plot { padding: 16px 16px 0; }
+.lesson-plot text { fill: rgba(255, 255, 255, 0.7); font-size: 12px; }
+.lesson-plot text.strong { fill: #fff; font-weight: 650; }
+.lesson-readout { padding: 6px 24px 18px; font-variant-numeric: tabular-nums; }
+
+.lesson-body pre[class*="language-"] {
+  margin: 28px 0 0;
+  padding: 24px 26px;
+  border-radius: 6px;
+  background: var(--field);
+  font-size: 0.86rem;
+  line-height: 1.7;
+}
+.lesson-body code[class*="language-"] { font-family: var(--mono); }
+
+@media (max-width: 860px) {
+  #math-modal { padding: 0; }
+  .lesson { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); border: 0; border-radius: 0; }
+  .lesson-bar { padding: 0 14px 0 20px; }
+  .lesson-nav { flex-direction: row; gap: 20px; padding: 0 20px; overflow: auto hidden; border-right: 0; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+  .lesson-nav button { flex: none; padding: 12px 0; }
+  .lesson-nav button::before, .lesson-nav button::after { display: none; }
+  .lesson-nav button[aria-current] { box-shadow: inset 0 -3px var(--ink); }
+  .lesson-body { padding-top: 34px; }
+  .lesson-body section { padding-top: 56px; }
+  .lesson-split, .lesson-controls { grid-template-columns: minmax(0, 1fr); }
+  .lesson-quad { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 20px 16px; }
+}
+@media (max-width: 600px) {
+  .lesson-eq { grid-template-columns: minmax(0, 1fr); }
+  .lesson-controls { padding-inline: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lesson { animation: none; }
+}

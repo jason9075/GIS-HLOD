@@ -108,13 +108,9 @@ Pushes to the `main` branch trigger
 `.github/workflows/deploy.yml`, which builds and deploys `dist/` to GitHub
 Pages.
 
-The production base path in `vite.config.js` defaults to `/gfx-lab/`. Change it
-to match the repository name before deploying under a project Pages URL. For
-this repository, the expected value is:
-
-```js
-base: process.env.NODE_ENV === 'production' ? '/GIS-HLOD/' : '/',
-```
+The production base path in `vite.config.js` is `/GIS-HLOD/`, matching the
+repository name. Change it if you deploy a fork under a different project
+Pages URL.
 
 ## Technology
 
